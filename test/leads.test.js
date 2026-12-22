@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { startTestServer, addUser } from './helpers.js';
+import { openDb, migrate } from '../server/db.js';
 import { createApp } from '../server/app.js';
 import { createMailer } from '../server/lib/mailer.js';
 
@@ -158,5 +160,45 @@ test('sales manager only sees sales leads and cannot access accounts leads', asy
     assert.equal(noteRes.status, 404);
   } finally {
     await t.close();
+  }
+});
+
+test('migration 004 backfills empty note content from body', async () => {
+  const db = openDb(':memory:');
+  // Simulate a production database where migrations 001 to 003 already ran.
+  db.exec('CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
+  const preMigrations = ['001_init.sql', '002_notes.sql', '003_notes_content.sql'];
+  for (const file of preMigrations) {
+    db.exec(readFileSync(new URL(`../server/migrations/${file}`, import.meta.url), 'utf8'));
+    db.prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(file, '2026-12-19T00:00:00.000Z');
+  }
+
+  addUser(db, { id: 1, role: 'admin', team: 'sales' });
+  const lead = db
+    .prepare('INSERT INTO leads (name, email, message, team) VALUES (?, ?, ?, ?)')
+    .run('Note Lead', 'note@mail.example', 'Hello', 'sales');
+  db.prepare('INSERT INTO notes (lead_id, author_id, body) VALUES (?, ?, ?)').run(
+    lead.lastInsertRowid,
+    1,
+    'Called the client',
+  );
+
+  // Run pending migrations (should apply 004 and backfill content from body).
+  migrate(db);
+
+  const app = createApp({ db, mailer: createMailer(db, { delayMs: 5 }) });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/leads/${lead.lastInsertRowid}`, {
+      headers: { 'x-user-id': '1' },
+    });
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(body.notes.length, 1);
+    assert.equal(body.notes[0].text, 'Called the client');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });
