@@ -70,3 +70,22 @@ Added a test (`GET /api/leads avoids N+1 queries and returns owner_name and note
 
 # ----------------------------------------------------------------------
 
+
+## 4. Sales manager can see Accounts team leads
+
+**Reported symptom:**  
+"A sales manager says she can see leads that belong to the Accounts team."
+
+**How it was found:**  
+Inspected `leadScope(user)` in `server/lib/access.js` and the lead detail/note routes in `server/app.js`.
+
+**Root cause:**  
+1. In `server/lib/access.js`, `manager` was grouped with `admin` (`if (user.role === 'admin' || user.role === 'manager') return { where: '1 = 1', params: [] }`), giving managers unrestricted access to every team's leads instead of scoping them to `leads.team = ?`.
+2. In `server/app.js`, `GET /api/leads/:id` and `POST /api/leads/:id/notes` queried `leads` by `id` without applying `leadScope(req.user)`.
+
+**Fix:**  
+1. Separated `manager` from `admin` in `server/lib/access.js` so `manager` returns `{ where: 'leads.team = ?', params: [user.team] }`.
+2. Applied `leadScope(req.user)` to `GET /api/leads/:id` and `POST /api/leads/:id/notes` in `server/app.js`.
+
+**Verification:**  
+Added a test (`sales manager only sees sales leads and cannot access accounts leads`) in `test/leads.test.js` verifying that a `sales` manager only receives `sales` leads from `GET /api/leads` and gets `404` when requesting or posting a note to an `accounts` lead by ID. It failed before the fix (`2 !== 1`) and passes after (`8/8` tests passing).
