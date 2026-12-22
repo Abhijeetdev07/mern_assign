@@ -367,3 +367,32 @@ Update web/src/EnquiryForm.jsx to track submitting state and disable the Send bu
 Add a test in test/leads.test.js sending two concurrent POST /api/leads requests with the same submission_id (Promise.all), verifying only 1 lead and 1 outbox email are created.
 Document the root cause and fix in INCIDENTS.md.
 
+
+
+
+
+# test run output  
+pass
+
+PS D:\mern_ass\lead-desk> node --test test/leads.test.js
+(node:10064) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ health check responds (36.7123ms)
+✔ enquiry form creates a lead and sends a thank-you email (52.2005ms)
+✔ enquiry form rejects a missing email (10.089ms)
+✔ admin can list leads (22.4836ms)
+✔ digest includes late-night leads between 00:00 and 05:30 IST (19.844ms)
+✔ leads today counter persists across app instances (17.1316ms)
+✔ GET /api/leads avoids N+1 queries and returns owner_name and notes_count (7.9727ms)
+✔ sales manager only sees sales leads and cannot access accounts leads (50.0155ms)
+✔ migration 004 backfills empty note content from body (8.2538ms)
+✔ duplicate submission_id creates only one lead and one thank-you email (30.6298ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 488.0843
+PS D:\mern_ass\lead-desk> 
