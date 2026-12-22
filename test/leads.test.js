@@ -84,3 +84,44 @@ test('leads today counter persists across app instances', async () => {
     await t.close();
   }
 });
+
+test('GET /api/leads avoids N+1 queries and returns owner_name and notes_count', async () => {
+  const t = await startTestServer();
+  try {
+    addUser(t.db, { id: 1, role: 'admin', team: 'sales' });
+
+    for (let i = 0; i < 10; i++) {
+      const result = t.db
+        .prepare('INSERT INTO leads (name, email, message, team, owner_id) VALUES (?, ?, ?, ?, ?)')
+        .run(`Lead ${i}`, `lead${i}@mail.example`, 'Hello', 'sales', i % 2 === 0 ? 1 : null);
+      if (i % 2 === 0) {
+        t.db
+          .prepare('INSERT INTO notes (lead_id, author_id, body, content) VALUES (?, ?, ?, ?)')
+          .run(result.lastInsertRowid, 1, 'Note 1', 'Note 1');
+      }
+    }
+
+    // Count how many SQL statements are prepared during GET /api/leads.
+    let queryCount = 0;
+    const originalPrepare = t.db.prepare.bind(t.db);
+    t.db.prepare = (sql) => {
+      queryCount += 1;
+      return originalPrepare(sql);
+    };
+
+    const res = await t.request('/api/leads', { userId: 1 });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.length, 10);
+    // 1 query for requireUser + 1 query for all leads (no per-lead N+1 queries).
+    assert.ok(queryCount <= 2, `Expected at most 2 queries, got ${queryCount}`);
+
+    const withOwner = res.body.find((l) => l.owner_id === 1);
+    const withoutOwner = res.body.find((l) => l.owner_id === null);
+    assert.equal(withOwner.owner_name, 'User 1');
+    assert.equal(withOwner.notes_count, 1);
+    assert.equal(withoutOwner.owner_name, null);
+    assert.equal(withoutOwner.notes_count, 0);
+  } finally {
+    await t.close();
+  }
+});
