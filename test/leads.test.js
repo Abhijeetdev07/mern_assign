@@ -125,3 +125,38 @@ test('GET /api/leads avoids N+1 queries and returns owner_name and notes_count',
     await t.close();
   }
 });
+
+test('sales manager only sees sales leads and cannot access accounts leads', async () => {
+  const t = await startTestServer();
+  try {
+    addUser(t.db, { id: 2, role: 'manager', team: 'sales' });
+
+    const salesRes = await t.request('/api/leads', {
+      method: 'POST',
+      body: { name: 'Sales Lead', email: 'sales@mail.example', message: 'Quote', team: 'sales' },
+    });
+    const accountsRes = await t.request('/api/leads', {
+      method: 'POST',
+      body: { name: 'Accounts Lead', email: 'acc@mail.example', message: 'Invoice', team: 'accounts' },
+    });
+    assert.equal(salesRes.status, 201);
+    assert.equal(accountsRes.status, 201);
+
+    const listRes = await t.request('/api/leads', { userId: 2 });
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.body.length, 1);
+    assert.equal(listRes.body[0].team, 'sales');
+
+    const detailRes = await t.request(`/api/leads/${accountsRes.body.id}`, { userId: 2 });
+    assert.equal(detailRes.status, 404);
+
+    const noteRes = await t.request(`/api/leads/${accountsRes.body.id}/notes`, {
+      method: 'POST',
+      userId: 2,
+      body: { text: 'Should not be allowed' },
+    });
+    assert.equal(noteRes.status, 404);
+  } finally {
+    await t.close();
+  }
+});
