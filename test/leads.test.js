@@ -38,3 +38,22 @@ test('admin can list leads', async () => {
   assert.equal(res.body.length, 1);
   await t.close();
 });
+
+test('digest includes late-night leads between 00:00 and 05:30 IST', async () => {
+  // Digest runs at 9:00 AM IST on 2026-12-22 and should cover all of 2026-12-21 IST.
+  const t = await startTestServer({ clock: () => new Date('2026-12-22T09:00:00+05:30') });
+  try {
+    // 1:00 AM IST on 2026-12-21 is 19:30 UTC on 2026-12-20.
+    t.db
+      .prepare('INSERT INTO leads (name, email, message, team, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run('Night Owl', 'night@mail.example', 'Late enquiry', 'sales', '2026-12-20T19:30:00.000Z');
+
+    const res = await t.request('/api/internal/digest', { method: 'POST' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.date, '2026-12-21');
+    assert.equal(res.body.count, 1);
+    assert.equal(res.body.leads[0].name, 'Night Owl');
+  } finally {
+    await t.close();
+  }
+});
