@@ -2,4 +2,3 @@ node_modules
 dist
 data/*.db
 data/*.db-*
-package-lock.json
