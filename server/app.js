@@ -9,9 +9,14 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   const app = express();
   app.use(express.json());
 
-  // Counter for the dashboard. Reset when the day changes.
-  let leadsToday = 0;
-  let counterDay = clock().toDateString();
+  // Compute today's start and end in IST (+05:30) so every instance counts the same day.
+  function todayRangeIST(now) {
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const ymd = new Date(now.getTime() + istOffsetMs).toISOString().slice(0, 10);
+    const start = new Date(`${ymd}T00:00:00.000+05:30`).toISOString();
+    const end = new Date(`${ymd}T23:59:59.999+05:30`).toISOString();
+    return { start, end };
+  }
 
   function currentUser(req) {
     const id = Number(req.get('x-user-id'));
@@ -50,17 +55,16 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
       .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)')
       .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null);
 
-    if (clock().toDateString() !== counterDay) {
-      counterDay = clock().toDateString();
-      leadsToday = 0;
-    }
-    leadsToday += 1;
-
     res.status(201).json({ id: Number(result.lastInsertRowid) });
   });
 
   app.get('/api/stats', (req, res) => {
-    res.json({ leadsToday });
+    // Query the shared database instead of in-memory state so Lambda instances stay in sync.
+    const { start, end } = todayRangeIST(clock());
+    const { count } = db
+      .prepare('SELECT COUNT(*) AS count FROM leads WHERE created_at >= ? AND created_at <= ?')
+      .get(start, end);
+    res.json({ leadsToday: count });
   });
 
   app.get('/api/leads', requireUser, (req, res) => {

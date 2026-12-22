@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer, addUser } from './helpers.js';
+import { createApp } from '../server/app.js';
+import { createMailer } from '../server/lib/mailer.js';
 
 test('health check responds', async () => {
   const t = await startTestServer();
@@ -54,6 +56,31 @@ test('digest includes late-night leads between 00:00 and 05:30 IST', async () =>
     assert.equal(res.body.count, 1);
     assert.equal(res.body.leads[0].name, 'Night Owl');
   } finally {
+    await t.close();
+  }
+});
+
+test('leads today counter persists across app instances', async () => {
+  const t = await startTestServer();
+  let server2;
+  try {
+    const postRes = await t.request('/api/leads', {
+      method: 'POST',
+      body: { name: 'Counter Lead', email: 'counter@mail.example', message: 'Hello' },
+    });
+    assert.equal(postRes.status, 201);
+
+    // Simulate another Lambda instance sharing the same database.
+    const app2 = createApp({ db: t.db, mailer: createMailer(t.db, { delayMs: 5 }) });
+    server2 = await new Promise((resolve) => {
+      const s = app2.listen(0, () => resolve(s));
+    });
+    const res = await fetch(`http://127.0.0.1:${server2.address().port}/api/stats`);
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(body.leadsToday, 1);
+  } finally {
+    if (server2) await new Promise((resolve) => server2.close(resolve));
     await t.close();
   }
 });
