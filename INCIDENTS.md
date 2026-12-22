@@ -112,3 +112,24 @@ Because `content` was `NULL` on every existing row, the `WHERE content IS NOT NU
 
 **Verification:**  
 Added a test (`migration 004 backfills empty note content from body`) in `test/leads.test.js` that simulates a database with migrations `001`–`003` already applied and a note with `content = NULL`, runs `migrate(db)`, and verifies `GET /api/leads/:id` returns the note text. It failed before the fix (`null !== 'Called the client'`) and passes after (`9/9` tests passing).
+
+## 6. Duplicate thank-you messages and duplicate leads on double-tap
+
+**Reported symptom:**  
+"Some people get our thank-you message twice, and their lead shows up twice in the list."
+
+**How it was found:**  
+Inspected `EnquiryForm.jsx`, `POST /api/leads` in `server/app.js`, and `leads.submission_id` in `server/migrations/001_init.sql`.
+
+**Root cause:**  
+1. `EnquiryForm.jsx` generated a `submission_id` per form submission, but did not disable the Send button while the request was in flight—allowing mobile users on slow connections to trigger concurrent `POST /api/leads` requests with the same `submission_id`.
+2. `leads.submission_id` had no `UNIQUE` index in SQLite.
+3. `POST /api/leads` ignored `submission_id` for deduplication and called `await mailer.send(...)` before inserting into `leads`, so concurrent requests both sent thank-you emails and inserted duplicate rows.
+
+**Fix:**  
+1. Added migration `server/migrations/005_unique_submission_id.sql` to create a partial unique index `idx_leads_submission_id` on `leads (submission_id) WHERE submission_id IS NOT NULL`.
+2. Updated `POST /api/leads` in `server/app.js` to insert the lead first, catch `UNIQUE` constraint errors for duplicate `submission_id` values and return the existing lead's `id` without sending another email, and only call `mailer.send()` when a new lead row is inserted.
+3. Updated `web/src/EnquiryForm.jsx` to track `submitting` state and disable the Send button while submitting.
+
+**Verification:**  
+Added a test (`duplicate submission_id creates only one lead and one thank-you email`) in `test/leads.test.js` that sends two concurrent `POST /api/leads` requests with the same `submission_id` via `Promise.all`. It failed before the fix (`1 !== 2`) and passes after (`10/10` tests passing).

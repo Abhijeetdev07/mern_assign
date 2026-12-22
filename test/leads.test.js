@@ -202,3 +202,29 @@ test('migration 004 backfills empty note content from body', async () => {
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('duplicate submission_id creates only one lead and one thank-you email', async () => {
+  const t = await startTestServer();
+  try {
+    const payload = {
+      name: 'Double Tap',
+      email: 'double@mail.example',
+      message: 'Please call me',
+      submission_id: 'sub-12345',
+    };
+
+    // Simulate a user tapping Send twice on a slow connection.
+    const [res1, res2] = await Promise.all([
+      t.request('/api/leads', { method: 'POST', body: payload }),
+      t.request('/api/leads', { method: 'POST', body: payload }),
+    ]);
+
+    assert.ok(res1.status === 200 || res1.status === 201);
+    assert.ok(res2.status === 200 || res2.status === 201);
+    assert.equal(res1.body.id, res2.body.id);
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM leads').get().n, 1);
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 1);
+  } finally {
+    await t.close();
+  }
+});
