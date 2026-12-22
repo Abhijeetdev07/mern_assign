@@ -46,3 +46,20 @@ Removed the in-memory `leadsToday` / `counterDay` variables from `server/app.js`
 
 **Verification:**  
 Added a test (`leads today counter persists across app instances`) in `test/leads.test.js` that submits a lead to one `createApp` instance and queries `GET /api/stats` on a second `createApp` instance sharing the same database. It failed before the fix (`0 !== 1`) and passes after (`6/6` tests passing).
+
+## 3. Leads list takes several seconds to load
+
+**Reported symptom:**  
+"The leads list takes several seconds to load now that we have a few hundred leads."
+
+**How it was found:**  
+Inspected `GET /api/leads` in `server/app.js` alongside the production note in `README.md` stating that every hosted SQLite query is a ~10 ms network round trip.
+
+**Root cause:**  
+`GET /api/leads` had an N+1 query pattern: it ran 1 query to load all leads, and then inside `leads.map(...)` executed up to 2 additional SQLite queries per lead (`SELECT name FROM users WHERE id = ?` and `SELECT COUNT(*) AS count FROM notes WHERE lead_id = ?`). With 400 leads, a single page load triggered ~800 sequential database round trips (~8 seconds).
+
+**Fix:**  
+Replaced the per-lead queries in `server/app.js` with a single SQL query using `LEFT JOIN users`, `LEFT JOIN notes`, and `GROUP BY leads.id` to return `owner_name` and `notes_count` in one round trip.
+
+**Verification:**  
+Added a test (`GET /api/leads avoids N+1 queries and returns owner_name and notes_count`) in `test/leads.test.js` that inserts 10 leads with owners and notes and counts `db.prepare()` calls during `GET /api/leads`. It failed before the fix (`17` queries) and passes after (`<= 2` queries, `7/7` tests passing).
