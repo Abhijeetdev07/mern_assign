@@ -95,7 +95,7 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
       .prepare(`SELECT * FROM leads WHERE leads.id = ? AND (${scope.where})`)
       .get(Number(req.params.id), ...scope.params);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
-
+ 
     const notes = db
       .prepare(
         `SELECT notes.id, notes.content AS text, notes.created_at, users.name AS author
