@@ -89,7 +89,11 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   });
 
   app.get('/api/leads/:id', requireUser, (req, res) => {
-    const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(Number(req.params.id));
+    // Enforce the same team/owner scope when viewing a single lead.
+    const scope = leadScope(req.user);
+    const lead = db
+      .prepare(`SELECT * FROM leads WHERE leads.id = ? AND (${scope.where})`)
+      .get(Number(req.params.id), ...scope.params);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
 
     const notes = db
@@ -106,7 +110,11 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   app.post('/api/leads/:id/notes', requireUser, (req, res) => {
     const text = req.body?.text?.trim();
     if (!text) return res.status(400).json({ error: 'Note text is required' });
-    const lead = db.prepare('SELECT id FROM leads WHERE id = ?').get(Number(req.params.id));
+    // Enforce the same team/owner scope before adding a note to a lead.
+    const scope = leadScope(req.user);
+    const lead = db
+      .prepare(`SELECT id FROM leads WHERE leads.id = ? AND (${scope.where})`)
+      .get(Number(req.params.id), ...scope.params);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
 
     const result = db
