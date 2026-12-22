@@ -89,3 +89,26 @@ Inspected `leadScope(user)` in `server/lib/access.js` and the lead detail/note r
 
 **Verification:**  
 Added a test (`sales manager only sees sales leads and cannot access accounts leads`) in `test/leads.test.js` verifying that a `sales` manager only receives `sales` leads from `GET /api/leads` and gets `404` when requesting or posting a note to an `accounts` lead by ID. It failed before the fix (`2 !== 1`) and passes after (`8/8` tests passing).
+
+## 5. Notes on every lead show up empty after the latest migration
+
+**Reported symptom:**  
+"After the latest database migration, the notes on every lead show up empty."
+
+**How it was found:**  
+Inspected `server/migrations/003_notes_content.sql` and `GET /api/leads/:id` in `server/app.js`.
+
+**Root cause:**  
+`server/migrations/003_notes_content.sql` added the `content` column (defaulting to `NULL` for all existing rows) and then ran:
+```sql
+UPDATE notes SET content = body WHERE content IS NOT NULL;
+```
+Because `content` was `NULL` on every existing row, the `WHERE content IS NOT NULL` condition matched 0 rows. `GET /api/leads/:id` then selected `notes.content AS text`, returning `null` for all existing notes. Since `003` has already been applied in production, `schema_migrations` prevents it from running again.
+
+**Fix:**  
+1. Added a new migration `server/migrations/004_backfill_notes_content.sql` (`UPDATE notes SET content = body WHERE content IS NULL;`) without modifying `003_notes_content.sql`.
+2. Updated `GET /api/leads/:id` in `server/app.js` to select `COALESCE(notes.content, notes.body) AS text` as a fallback.
+3. Updated `server/seed.js` to populate both `body` and `content` when seeding sample notes.
+
+**Verification:**  
+Added a test (`migration 004 backfills empty note content from body`) in `test/leads.test.js` that simulates a database with migrations `001`–`003` already applied and a note with `content = NULL`, runs `migrate(db)`, and verifies `GET /api/leads/:id` returns the note text. It failed before the fix (`null !== 'Called the client'`) and passes after (`9/9` tests passing).
