@@ -25,6 +25,8 @@ const start = new Date(`${ymd}T00:00:00.000+05:30`);
 **Verification:**  
 Added a test (`digest includes late-night leads between 00:00 and 05:30 IST`) in `test/leads.test.js` that inserts a lead at `2026-12-20T19:30:00.000Z` (`01:00 AM IST` on `2026-12-21`) and calls `POST /api/internal/digest` at `09:00 AM IST` on `2026-12-22`. Running with `TZ=UTC` failed before the fix (`0 !== 1`) and passes after the fix (`5/5` tests passing).
 
+# ----------------------------------------------------------------------
+
 ## 2. "Leads today" counter drops back to zero on the live site
 
 **Reported symptom:**  
@@ -47,6 +49,8 @@ Removed the in-memory `leadsToday` / `counterDay` variables from `server/app.js`
 **Verification:**  
 Added a test (`leads today counter persists across app instances`) in `test/leads.test.js` that submits a lead to one `createApp` instance and queries `GET /api/stats` on a second `createApp` instance sharing the same database. It failed before the fix (`0 !== 1`) and passes after (`6/6` tests passing).
 
+# ----------------------------------------------------------------------
+
 ## 3. Leads list takes several seconds to load
 
 **Reported symptom:**  
@@ -63,3 +67,6 @@ Replaced the per-lead queries in `server/app.js` with a single SQL query using `
 
 **Verification:**  
 Added a test (`GET /api/leads avoids N+1 queries and returns owner_name and notes_count`) in `test/leads.test.js` that inserts 10 leads with owners and notes and counts `db.prepare()` calls during `GET /api/leads`. It failed before the fix (`17` queries) and passes after (`<= 2` queries, `7/7` tests passing).
+
+# ----------------------------------------------------------------------
+
